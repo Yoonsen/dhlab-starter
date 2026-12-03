@@ -5,7 +5,7 @@ LLM som programmerer. Du sier hva du trenger, legger inn korpuset ditt, og appen
 
 ## Slik kommer du i gang
 
-1. **Lag din egen kopi** av repoet (på GitHub: «Use this template»), og hent den ned.
+1. **Lag din egen kopi:** trykk «Use this template» på https://github.com/Yoonsen/dhlab-starter, og hent kopien ned.
 2. **Legg inn korpuset ditt.** Lag et korpus i [Neo-DHLAB](https://yoonsen.github.io/neo-dhlab/), trykk
    «Last ned token», og lagre fila som `corpus.token.json` her. Eksempelkorpuset er skjønnlitteratur 1900–1950
    (3 590 bøker).
@@ -35,5 +35,5 @@ kan deles fritt. Utdrag fra bøkene skal ikke lagres i repoet.
 
 ## Lisens
 
-Ikke bestemt ennå (forslag: MIT for koden). Tekst og metadata fra API-et følger vilkårene til
+Koden er MIT-lisensiert (se `LICENSE`). Tekst og metadata fra API-et følger vilkårene til
 Nasjonalbiblioteket.
