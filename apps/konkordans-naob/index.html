@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="nb">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Konkordans for ordbokarbeid</title>
+  <link rel="stylesheet" href="../../style.css">
+  <style>
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; gap: 1rem; align-items: start; }
+    @media (max-width: 800px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+    table.kwic { table-layout: fixed; }
+    table.kwic col.left { width: 38%; }
+    table.kwic col.hit { width: 10rem; }
+    table.kwic col.right { width: 34%; }
+    table.kwic col.src { width: 28%; }
+    td.left { text-align: right; white-space: nowrap; overflow: hidden; direction: rtl; }
+    td.left > span { direction: ltr; unicode-bidi: embed; }
+    td.right { white-space: nowrap; overflow: hidden; }
+    td.hitcell { text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .key { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+    td.src { font-size: 0.82rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    th[aria-sort]::after { content: ' ↕'; color: var(--muted); }
+    th[aria-sort="ascending"]::after { content: ' ↑'; color: var(--text); }
+    th[aria-sort="descending"]::after { content: ' ↓'; color: var(--text); }
+    .freq button { all: unset; cursor: pointer; display: flex; justify-content: space-between; width: 100%; padding: 0.15rem 0.3rem; border-radius: 4px; }
+    .freq button:hover, .freq button[aria-pressed="true"] { background: var(--border); }
+    .freq ol { list-style: none; margin: 0; padding: 0; max-height: 32rem; overflow-y: auto; font-size: 0.9rem; }
+    .status { margin: 0.5rem 0 0; }
+    .ghost { background: transparent; color: var(--accent); border: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Konkordans for ordbokarbeid</h1>
+    <p class="muted" id="corpus">Leser korpus …</p>
+
+    <section class="card">
+      <form id="search">
+        <input id="q" value="hus" aria-label="Søk" placeholder="ord, ord*, eller flere ord">
+        <label>Linjer
+          <select id="limit">
+            <option>200</option><option>500</option><option selected>1000</option><option>2000</option>
+          </select>
+        </label>
+        <button>Søk</button>
+        <button type="button" class="ghost" id="csv" disabled>Last ned CSV</button>
+      </form>
+      <p class="status muted" id="status">Ett ord, jokertegn (hus*), eller flere ord innen 5 ord fra hverandre.</p>
+    </section>
+
+    <div class="layout">
+      <section class="card scroll">
+        <table class="kwic">
+          <colgroup><col class="left"><col class="hit"><col class="right"><col class="src"></colgroup>
+          <thead>
+            <tr>
+              <th data-sort="left" aria-sort="ascending">Venstre (siste ord)</th>
+              <th data-sort="hit" aria-sort="none" style="text-align:center">Treff</th>
+              <th data-sort="right" aria-sort="none">Høyre (første ord)</th>
+              <th data-sort="year" aria-sort="none">Kilde</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </section>
+
+      <aside class="card freq">
+        <h2>Ord rett til venstre</h2>
+        <p class="muted" style="font-size:0.85rem;margin-top:0">Klikk for å vise bare de linjene.</p>
+        <ol id="freq"></ol>
+      </aside>
+    </div>
+  </main>
+
+  <script type="module">
+    import { loadCorpus, concordance, metadataMap, normalizeAuthor, bookUrl } from '../../api.js';
+
+    const BEFORE = 12;
+    const MAX_TOKENS = 25;
+    const collator = new Intl.Collator('nb', { sensitivity: 'base' });
+    const isPunct = (t) => /^[\p{P}\p{S}]+$/u.test(t);
+    const $ = (s) => document.querySelector(s);
+
+    const corpus = await loadCorpus('../../corpus.token.json');
+    $('#corpus').textContent = corpus
+      ? `Korpus: ${corpus.label} (${corpus.size.toLocaleString('nb')} bøker)`
+      : 'Korpus: hele boksamlingen';
+
+    let lines = [];
+    let sortKey = 'left';
+    let sortDir = 1;
+    let filterWord = null;
+    let lastQuery = '';
+
+    // The sort keys: last non-punctuation word to the left, first one to the right.
+    function lastWord(text) {
+      const toks = text.split(' ').filter((t) => t && !isPunct(t));
+      return toks.length ? toks[toks.length - 1] : '';
+    }
+    function firstWord(text) {
+      return text.split(' ').find((t) => t && !isPunct(t)) ?? '';
+    }
+
+    function compare(a, b) {
+      const pick = {
+        left: (l) => l.leftKey,
+        right: (l) => l.rightKey,
+        hit: (l) => l.hit,
+        year: (l) => l.year ?? 0,
+      }[sortKey];
+      const x = pick(a), y = pick(b);
+      if (sortKey === 'year') return sortDir * (x - y);
+      // Empty keys (no context) go last whatever the direction.
+      if (!x || !y) return (x ? 0 : 1) - (y ? 0 : 1);
+      return sortDir * collator.compare(x, y) || collator.compare(a.hit, b.hit);
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    }
+
+    function markLeft(text, key) {
+      // Underline the word the rows are sorted on.
+      const toks = text.split(' ');
+      const i = toks.lastIndexOf(key);
+      return toks.map((t, j) => (j === i ? `<span class="key">${escapeHtml(t)}</span>` : escapeHtml(t))).join(' ');
+    }
+    function markRight(text, key) {
+      const toks = text.split(' ');
+      const i = toks.indexOf(key);
+      return toks.map((t, j) => (j === i ? `<span class="key">${escapeHtml(t)}</span>` : escapeHtml(t))).join(' ');
+    }
+
+    function render() {
+      const shown = (filterWord === null ? lines : lines.filter((l) => l.leftKey.toLowerCase() === filterWord))
+        .slice()
+        .sort(compare);
+      $('#rows').innerHTML = shown
+        .map((l) => {
+          const src = [l.authors, l.title, l.year].filter(Boolean).join(' · ');
+          const link = l.urn ? `<a href="${bookUrl(l.urn, l.hit)}" target="_blank" rel="noopener">${escapeHtml(src || String(l.dhlabid))}</a>` : escapeHtml(src);
+          return `<tr>
+            <td class="left"><span>${sortKey === 'left' ? markLeft(l.left, l.leftKey) : escapeHtml(l.left)}</span></td>
+            <td class="hitcell hit">${escapeHtml(l.hit)}</td>
+            <td class="right">${sortKey === 'right' ? markRight(l.right, l.rightKey) : escapeHtml(l.right)}</td>
+            <td class="src" title="${escapeHtml(src)}">${link}</td>
+          </tr>`;
+        })
+        .join('');
+      document.querySelectorAll('th[data-sort]').forEach((th) => {
+        th.setAttribute('aria-sort', th.dataset.sort === sortKey ? (sortDir > 0 ? 'ascending' : 'descending') : 'none');
+      });
+    }
+
+    function renderFreq() {
+      const counts = new Map();
+      for (const l of lines) {
+        const k = l.leftKey.toLowerCase();
+        if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
+      }
+      const top = [...counts].sort((a, b) => b[1] - a[1] || collator.compare(a[0], b[0])).slice(0, 100);
+      $('#freq').innerHTML = top
+        .map(([w, n]) => `<li><button aria-pressed="${w === filterWord}" data-word="${escapeHtml(w)}"><span>${escapeHtml(w)}</span><span class="muted">${n}</span></button></li>`)
+        .join('');
+    }
+
+    $('#freq').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      filterWord = filterWord === b.dataset.word ? null : b.dataset.word;
+      renderFreq();
+      render();
+      updateStatus();
+    });
+
+    document.querySelectorAll('th[data-sort]').forEach((th) =>
+      th.addEventListener('click', () => {
+        if (sortKey === th.dataset.sort) sortDir = -sortDir;
+        else { sortKey = th.dataset.sort; sortDir = 1; }
+        render();
+      })
+    );
+
+    let statusBase = '';
+    function updateStatus() {
+      const f = filterWord === null ? '' : ` Viser ${lines.filter((l) => l.leftKey.toLowerCase() === filterWord).length} linjer med «${filterWord}» rett til venstre.`;
+      $('#status').textContent = statusBase + f;
+    }
+
+    $('#search').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const raw = $('#q').value.trim();
+      if (!raw) return;
+      const terms = raw.split(/\s+/);
+      const limit = Number($('#limit').value);
+      $('#status').textContent = 'Søker …';
+      $('#csv').disabled = true;
+      try {
+        const t0 = performance.now();
+        const res = await concordance(terms, { corpus, limit, before: BEFORE, after: MAX_TOKENS - BEFORE - 1 });
+        const meta = await metadataMap(res.rows.map((r) => r.dhlabid));
+        const ms = Math.round(performance.now() - t0);
+        lines = res.rows.map((r) => {
+          const m = meta.get(r.dhlabid) ?? {};
+          return {
+            ...r,
+            leftKey: lastWord(r.left),
+            rightKey: firstWord(r.right),
+            title: m.title ?? '',
+            authors: normalizeAuthor(m.authors ?? ''),
+            year: m.year,
+            urn: m.urn,
+          };
+        });
+        filterWord = null;
+        lastQuery = raw;
+        const sample = res.lines >= limit
+          ? ` Dette er et utvalg: høyst én linje per bok, ${limit} bøker. Øk «Linjer» for flere.`
+          : '';
+        statusBase = `${res.lines.toLocaleString('nb')} linjer fra ${res.books.toLocaleString('nb')} bøker (${ms} ms).${sample}`;
+        updateStatus();
+        renderFreq();
+        render();
+        $('#csv').disabled = lines.length === 0;
+      } catch (err) {
+        $('#status').textContent = err.message;
+      }
+    });
+
+    $('#csv').addEventListener('click', () => {
+      const q = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
+      const header = ['venstre', 'siste_ord_venstre', 'treff', 'hoyre', 'forste_ord_hoyre', 'forfatter', 'tittel', 'aar', 'urn'];
+      const body = lines
+        .slice()
+        .sort(compare)
+        .map((l) => [l.left, l.leftKey, l.hit, l.right, l.rightKey, l.authors, l.title, l.year, l.urn].map(q).join(','));
+      const blob = new Blob(['﻿' + [header.join(','), ...body].join('\n')], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `konkordans_${lastQuery.replace(/[^\p{L}\p{N}]+/gu, '_')}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    $('#search').requestSubmit();
+  </script>
+</body>
+</html>

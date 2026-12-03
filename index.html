@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="nb">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Min DHLAB-app</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Min DHLAB-app</h1>
+    <p class="muted">Utgangspunkt for en egen app mot korpusmotoren. Bytt ut denne siden med det du trenger.</p>
+
+    <section class="card">
+      <h2>Korpus</h2>
+      <p id="corpus">Leser corpus.token.json …</p>
+    </section>
+
+    <section class="card">
+      <h2>Prøv et søk</h2>
+      <form id="search">
+        <input id="q" value="fascis*" aria-label="Søk">
+        <button>Tell</button>
+      </form>
+      <p id="result" class="muted">Ord skilles med mellomrom. Med to ord eller flere telles treff innen 5 ord fra hverandre. * er jokertegn.</p>
+    </section>
+  </main>
+
+  <script type="module">
+    import { loadCorpus, count } from './api.js';
+
+    const corpus = await loadCorpus();
+    document.querySelector('#corpus').textContent = corpus
+      ? `${corpus.label}: ${corpus.size.toLocaleString('nb')} bøker`
+      : 'Ingen corpus.token.json – søker i hele boksamlingen.';
+
+    document.querySelector('#search').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const terms = document.querySelector('#q').value.trim().split(/\s+/).filter(Boolean);
+      const out = document.querySelector('#result');
+      out.textContent = 'Søker …';
+      try {
+        const t0 = performance.now();
+        const r = await count(terms, { corpus });
+        const ms = Math.round(performance.now() - t0);
+        out.textContent = `${r.total.toLocaleString('nb')} treff i ${r.docs.toLocaleString('nb')} bøker (${ms} ms)`;
+      } catch (err) {
+        out.textContent = err.message;
+      }
+    });
+  </script>
+</body>
+</html>
