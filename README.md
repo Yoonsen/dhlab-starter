@@ -3,6 +3,10 @@
 Et lite utgangspunkt for å lage din egen app mot korpusmotoren i Nasjonalbiblioteket, gjerne sammen med en
 LLM som programmerer. Du sier hva du trenger, legger inn korpuset ditt, og appen starter med korpuset klart.
 
+**Se det live:** [startsiden](https://yoonsen.github.io/dhlab-starter/) og
+[konkordansen for ordbokarbeid](https://yoonsen.github.io/dhlab-starter/apps/konkordans-naob/), med
+eksempelkorpuset.
+
 ## Slik kommer du i gang
 
 1. **Lag din egen kopi:** trykk «Use this template» på https://github.com/Yoonsen/dhlab-starter, og hent kopien ned.
@@ -16,6 +20,9 @@ LLM som programmerer. Du sier hva du trenger, legger inn korpuset ditt, og appen
    ```
 
 4. **Be LLM-en lage appen.** Pek den til `AGENTS.md` og beskriv hva du vil ha. Se [EKSEMPLER.md](EKSEMPLER.md).
+5. **Legg appen på nett (valgfritt).** Slå på GitHub Pages i kopien din under Settings → Pages, med «Deploy from a
+   branch», `main` og `/ (root)`. Etter et minutt eller to ligger appen på `https://<brukernavn>.github.io/<repo>/`.
+   En kopi laget fra templaten får ikke Pages av seg selv.
 
 ## Hva som ligger her
 
